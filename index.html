@@ -1,0 +1,465 @@
+import React, { useState, useEffect } from 'react';
+import { 
+  Play, Pause, Square, CheckCircle2, Circle, Trash2, 
+  ArrowRight, Inbox, PlayCircle, Settings, Plus, Timer, 
+  Coffee, Clock, AlertCircle
+} from 'lucide-react';
+
+// --- Utilidades ---
+const formatTime = (totalSeconds) => {
+  const h = Math.floor(totalSeconds / 3600);
+  const m = Math.floor((totalSeconds % 3600) / 60);
+  const s = totalSeconds % 60;
+  if (h > 0) return `${h}:${m.toString().padStart(2, '0')}:${s.toString().padStart(2, '0')}`;
+  return `${m.toString().padStart(2, '0')}:${s.toString().padStart(2, '0')}`;
+};
+
+const generateId = () => Math.random().toString(36).substr(2, 9);
+
+// --- Componente Principal ---
+export default function App() {
+  // --- Estados ---
+  const [activeTab, setActiveTab] = useState('execution'); // 'inbox', 'execution', 'settings'
+  
+  // Lista unificada de tareas
+  const [tasks, setTasks] = useState([
+    { id: '1', title: 'Revisar correos', estMins: 15, actualSecs: 0, completed: false, source: 'execution' },
+    { id: '2', title: 'Planificar la semana', estMins: 30, actualSecs: 0, completed: false, source: 'execution' },
+    { id: '3', title: 'Comprar víveres', estMins: 45, actualSecs: 0, completed: false, source: 'inbox' },
+  ]);
+
+  // Cronómetros Globales
+  const [timerState, setTimerState] = useState('stopped'); // 'stopped', 'running', 'paused'
+  const [workTime, setWorkTime] = useState(0); // en segundos
+  const [idleTime, setIdleTime] = useState(0); // en segundos
+
+  // Ajustes
+  const [settings, setSettings] = useState({ defaultBreakTime: 5 });
+
+  // Formularios
+  const [newTaskTitle, setNewTaskTitle] = useState('');
+  const [newTaskEst, setNewTaskEst] = useState('');
+
+  // --- Efecto del Cronómetro ---
+  useEffect(() => {
+    let interval;
+    if (timerState === 'running') {
+      interval = setInterval(() => {
+        setWorkTime((prev) => prev + 1);
+        
+        // Actualizar el tiempo de la tarea actual (la primera pendiente en ejecución)
+        setTasks((prevTasks) => {
+          const executionTasks = prevTasks.filter(t => t.source === 'execution' && !t.completed);
+          if (executionTasks.length > 0) {
+            const activeTaskId = executionTasks[0].id;
+            return prevTasks.map(t => 
+              t.id === activeTaskId ? { ...t, actualSecs: t.actualSecs + 1 } : t
+            );
+          }
+          return prevTasks;
+        });
+      }, 1000);
+    } else if (timerState === 'paused') {
+      interval = setInterval(() => {
+        setIdleTime((prev) => prev + 1);
+      }, 1000);
+    }
+    
+    return () => clearInterval(interval);
+  }, [timerState]);
+
+  // --- Acciones ---
+  const handleAddTask = (e, targetSource) => {
+    e.preventDefault();
+    if (!newTaskTitle.trim()) return;
+
+    const newTask = {
+      id: generateId(),
+      title: newTaskTitle.trim(),
+      estMins: parseInt(newTaskEst) || 0,
+      actualSecs: 0,
+      completed: false,
+      source: targetSource
+    };
+
+    setTasks([...tasks, newTask]);
+    setNewTaskTitle('');
+    setNewTaskEst('');
+  };
+
+  const toggleTask = (id) => {
+    setTasks(tasks.map(t => t.id === id ? { ...t, completed: !t.completed } : t));
+  };
+
+  const deleteTask = (id) => {
+    setTasks(tasks.filter(t => t.id !== id));
+  };
+
+  const moveToExecution = (id) => {
+    setTasks(tasks.map(t => t.id === id ? { ...t, source: 'execution' } : t));
+  };
+
+  const stopTimer = () => {
+    setTimerState('stopped');
+    setWorkTime(0);
+    setIdleTime(0);
+  };
+
+  // --- Cálculos de Progreso ---
+  const executionTasks = tasks.filter(t => t.source === 'execution');
+  const activeExecutionTasks = executionTasks.filter(t => !t.completed);
+  const currentTask = activeExecutionTasks.length > 0 ? activeExecutionTasks[0] : null;
+  
+  const totalEstMins = executionTasks.reduce((acc, t) => acc + (t.estMins || 0), 0);
+  const completedEstMins = executionTasks.filter(t => t.completed).reduce((acc, t) => acc + (t.estMins || 0), 0);
+  const progressPercent = totalEstMins === 0 ? 0 : Math.round((completedEstMins / totalEstMins) * 100);
+  const remainingMins = totalEstMins - completedEstMins;
+
+  // --- Renderizados de Pestañas ---
+  const renderExecution = () => (
+    <div className="space-y-6 animate-in fade-in duration-300">
+      
+      {/* Panel de Cronómetros */}
+      <div className="bg-white p-6 rounded-2xl shadow-sm border border-slate-100">
+        <div className="flex flex-col md:flex-row justify-between items-center gap-6">
+          
+          {/* Cronómetro Global */}
+          <div className="flex flex-col items-center md:items-start w-full md:w-auto">
+            <h2 className="text-sm font-semibold text-slate-400 uppercase tracking-wider mb-2">Tiempo Total de Trabajo</h2>
+            <div className="flex items-end gap-3">
+              <span className={`text-5xl font-light tracking-tight ${timerState === 'running' ? 'text-indigo-600' : 'text-slate-700'}`}>
+                {formatTime(workTime)}
+              </span>
+            </div>
+            
+            {/* Contador de inactividad (solo visible si hay tiempo inactivo) */}
+            {(idleTime > 0 || timerState === 'paused') && (
+              <div className="flex items-center gap-1.5 mt-2 text-rose-500 bg-rose-50 px-2 py-1 rounded-md text-sm font-medium">
+                <Coffee size={14} />
+                <span>Pausa / Distracción: {formatTime(idleTime)}</span>
+              </div>
+            )}
+          </div>
+
+          {/* Controles del Cronómetro */}
+          <div className="flex items-center gap-3">
+            {timerState !== 'running' ? (
+              <button 
+                onClick={() => setTimerState('running')}
+                className="flex items-center gap-2 bg-indigo-600 hover:bg-indigo-700 text-white px-6 py-3 rounded-xl font-medium transition-all shadow-md shadow-indigo-200"
+              >
+                <Play size={20} fill="currentColor" /> Iniciar
+              </button>
+            ) : (
+              <button 
+                onClick={() => setTimerState('paused')}
+                className="flex items-center gap-2 bg-amber-500 hover:bg-amber-600 text-white px-6 py-3 rounded-xl font-medium transition-all shadow-md shadow-amber-200"
+              >
+                <Pause size={20} fill="currentColor" /> Pausar
+              </button>
+            )}
+            <button 
+              onClick={stopTimer}
+              disabled={timerState === 'stopped' && workTime === 0}
+              className="flex items-center justify-center bg-slate-100 hover:bg-slate-200 text-slate-600 p-3 rounded-xl transition-all disabled:opacity-50 disabled:cursor-not-allowed"
+              title="Detener y reiniciar contadores"
+            >
+              <Square size={20} fill="currentColor" />
+            </button>
+          </div>
+        </div>
+
+        {/* Tarea Actual */}
+        <div className="mt-6 pt-6 border-t border-slate-100">
+          <h2 className="text-sm font-semibold text-slate-400 uppercase tracking-wider mb-3 flex items-center gap-2">
+            <Timer size={16} /> Tarea en curso
+          </h2>
+          {currentTask ? (
+            <div className="flex items-center justify-between bg-indigo-50/50 p-4 rounded-xl border border-indigo-100">
+              <div className="flex items-center gap-3">
+                <div className="w-2 h-2 rounded-full bg-indigo-500 animate-pulse"></div>
+                <span className="font-medium text-slate-800 text-lg">{currentTask.title}</span>
+              </div>
+              <div className="text-indigo-700 font-mono text-xl font-medium bg-white px-3 py-1 rounded-lg shadow-sm">
+                {formatTime(currentTask.actualSecs)}
+              </div>
+            </div>
+          ) : (
+            <div className="flex items-center gap-2 text-slate-400 italic bg-slate-50 p-4 rounded-xl">
+              <AlertCircle size={18} /> No hay tareas pendientes en ejecución.
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* Agregar Tarea Rápida */}
+      <form onSubmit={(e) => handleAddTask(e, 'execution')} className="flex gap-2">
+        <input
+          type="text"
+          placeholder="¿Qué vas a hacer ahora?"
+          value={newTaskTitle}
+          onChange={(e) => setNewTaskTitle(e.target.value)}
+          className="flex-1 px-4 py-3 rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-transparent transition-all"
+        />
+        <input
+          type="number"
+          placeholder="Min"
+          min="1"
+          value={newTaskEst}
+          onChange={(e) => setNewTaskEst(e.target.value)}
+          className="w-24 px-4 py-3 rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-transparent transition-all"
+        />
+        <button 
+          type="submit" 
+          disabled={!newTaskTitle.trim()}
+          className="bg-slate-800 hover:bg-slate-900 text-white px-4 py-3 rounded-xl transition-all disabled:opacity-50"
+        >
+          <Plus size={24} />
+        </button>
+      </form>
+
+      {/* Lista de Tareas */}
+      <div className="space-y-3">
+        {executionTasks.length === 0 ? (
+          <p className="text-center text-slate-400 py-8">No tienes tareas en tu lista principal.</p>
+        ) : (
+          executionTasks.map((task) => (
+            <div 
+              key={task.id} 
+              className={`flex items-center justify-between p-4 rounded-xl border transition-all ${
+                task.completed ? 'bg-slate-50 border-slate-100 opacity-60' : 'bg-white border-slate-200 shadow-sm hover:shadow-md'
+              }`}
+            >
+              <div className="flex items-center gap-4 flex-1 overflow-hidden">
+                <button 
+                  onClick={() => toggleTask(task.id)}
+                  className={`flex-shrink-0 transition-colors ${task.completed ? 'text-green-500' : 'text-slate-300 hover:text-indigo-500'}`}
+                >
+                  {task.completed ? <CheckCircle2 size={24} /> : <Circle size={24} />}
+                </button>
+                <span className={`font-medium truncate ${task.completed ? 'line-through text-slate-500' : 'text-slate-800'}`}>
+                  {task.title}
+                </span>
+              </div>
+              
+              <div className="flex items-center gap-4 ml-4">
+                <div className="flex flex-col items-end text-sm">
+                  <span className={`${task.completed ? 'text-slate-400' : 'text-slate-600 font-medium'}`}>
+                    {formatTime(task.actualSecs)}
+                  </span>
+                  {task.estMins > 0 && (
+                    <span className="text-xs text-slate-400 flex items-center gap-1">
+                      <Clock size={10} /> {task.estMins}m est.
+                    </span>
+                  )}
+                </div>
+                <button 
+                  onClick={() => deleteTask(task.id)}
+                  className="text-slate-300 hover:text-rose-500 transition-colors p-2"
+                >
+                  <Trash2 size={18} />
+                </button>
+              </div>
+            </div>
+          ))
+        )}
+      </div>
+    </div>
+  );
+
+  const renderInbox = () => {
+    const inboxTasks = tasks.filter(t => t.source === 'inbox');
+
+    return (
+      <div className="space-y-6 animate-in fade-in duration-300">
+        <div className="bg-gradient-to-br from-indigo-50 to-purple-50 p-6 rounded-2xl border border-indigo-100">
+          <h2 className="text-xl font-semibold text-slate-800 mb-2 flex items-center gap-2">
+            <Inbox className="text-indigo-500" /> Bandeja de Entrada
+          </h2>
+          <p className="text-slate-600 text-sm mb-6">Descarga tus ideas y tareas pendientes aquí antes de comprometerte a hacerlas.</p>
+          
+          <form onSubmit={(e) => handleAddTask(e, 'inbox')} className="flex flex-col sm:flex-row gap-2">
+            <input
+              type="text"
+              placeholder="Escribe una nueva idea o tarea..."
+              value={newTaskTitle}
+              onChange={(e) => setNewTaskTitle(e.target.value)}
+              className="flex-1 px-4 py-3 rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+            />
+            <div className="flex gap-2">
+              <input
+                type="number"
+                placeholder="Min est."
+                min="1"
+                value={newTaskEst}
+                onChange={(e) => setNewTaskEst(e.target.value)}
+                className="w-28 px-4 py-3 rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+              />
+              <button 
+                type="submit" 
+                disabled={!newTaskTitle.trim()}
+                className="bg-indigo-600 hover:bg-indigo-700 text-white px-6 py-3 rounded-xl transition-all disabled:opacity-50 font-medium"
+              >
+                Guardar
+              </button>
+            </div>
+          </form>
+        </div>
+
+        <div className="space-y-3">
+          {inboxTasks.length === 0 ? (
+            <p className="text-center text-slate-400 py-8">La bandeja de entrada está vacía.</p>
+          ) : (
+            inboxTasks.map((task) => (
+              <div key={task.id} className="flex flex-col sm:flex-row items-start sm:items-center justify-between p-4 bg-white rounded-xl border border-slate-200 shadow-sm gap-4">
+                <div className="flex flex-col flex-1">
+                  <span className="font-medium text-slate-800">{task.title}</span>
+                  {task.estMins > 0 && (
+                    <span className="text-xs text-slate-500 flex items-center gap-1 mt-1">
+                      <Clock size={12} /> Estimado: {task.estMins} min
+                    </span>
+                  )}
+                </div>
+                
+                <div className="flex items-center gap-2 w-full sm:w-auto justify-end">
+                  <button 
+                    onClick={() => moveToExecution(task.id)}
+                    className="flex-1 sm:flex-none flex items-center justify-center gap-2 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 px-4 py-2 rounded-lg transition-colors text-sm font-medium border border-indigo-100"
+                  >
+                    A Ejecución <ArrowRight size={16} />
+                  </button>
+                  <button 
+                    onClick={() => deleteTask(task.id)}
+                    className="text-slate-400 hover:text-rose-500 transition-colors p-2 bg-slate-50 hover:bg-rose-50 rounded-lg"
+                  >
+                    <Trash2 size={18} />
+                  </button>
+                </div>
+              </div>
+            ))
+          )}
+        </div>
+      </div>
+    );
+  };
+
+  const renderSettings = () => (
+    <div className="space-y-6 animate-in fade-in duration-300">
+      <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm">
+        <h2 className="text-xl font-semibold text-slate-800 mb-6 flex items-center gap-2">
+          <Settings className="text-slate-500" /> Ajustes
+        </h2>
+        
+        <div className="space-y-6">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-6 border-b border-slate-100">
+            <div>
+              <h3 className="font-medium text-slate-800">Tiempo de descanso predeterminado</h3>
+              <p className="text-sm text-slate-500">Minutos sugeridos entre tareas.</p>
+            </div>
+            <div className="flex items-center gap-2">
+              <input
+                type="number"
+                min="1"
+                value={settings.defaultBreakTime}
+                onChange={(e) => setSettings({ ...settings, defaultBreakTime: parseInt(e.target.value) || 5 })}
+                className="w-20 px-3 py-2 rounded-lg border border-slate-200 text-center focus:outline-none focus:ring-2 focus:ring-indigo-500"
+              />
+              <span className="text-slate-500 text-sm">min</span>
+            </div>
+          </div>
+          
+          {/* Espacio para futuros ajustes */}
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 opacity-50 cursor-not-allowed">
+            <div>
+              <h3 className="font-medium text-slate-800">Notificaciones de sonido</h3>
+              <p className="text-sm text-slate-500">Reproducir un sonido al terminar una tarea.</p>
+            </div>
+            <div className="w-12 h-6 bg-slate-200 rounded-full relative">
+              <div className="w-4 h-4 bg-white rounded-full absolute top-1 left-1"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+
+  return (
+    <div className="min-h-screen bg-slate-50 text-slate-900 pb-32 font-sans selection:bg-indigo-100 selection:text-indigo-900">
+      
+      {/* Header / Navegación */}
+      <header className="bg-white border-b border-slate-200 sticky top-0 z-10">
+        <div className="max-w-3xl mx-auto px-4">
+          <div className="flex items-center justify-between py-4">
+            <h1 className="text-xl font-bold bg-gradient-to-r from-indigo-600 to-purple-600 bg-clip-text text-transparent flex items-center gap-2">
+              <Timer className="text-indigo-600" /> TimeFlow
+            </h1>
+          </div>
+          
+          <nav className="flex space-x-1 overflow-x-auto hide-scrollbar pb-2">
+            {[
+              { id: 'inbox', label: 'Bandeja de Entrada', icon: Inbox },
+              { id: 'execution', label: 'Ejecución', icon: PlayCircle },
+              { id: 'settings', label: 'Ajustes', icon: Settings },
+            ].map((tab) => {
+              const Icon = tab.icon;
+              const isActive = activeTab === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  onClick={() => setActiveTab(tab.id)}
+                  className={`flex items-center gap-2 px-5 py-3 rounded-t-xl font-medium transition-all border-b-2 whitespace-nowrap ${
+                    isActive 
+                      ? 'border-indigo-600 text-indigo-600 bg-indigo-50/50' 
+                      : 'border-transparent text-slate-500 hover:text-slate-800 hover:bg-slate-50'
+                  }`}
+                >
+                  <Icon size={18} /> {tab.label}
+                  {tab.id === 'inbox' && tasks.filter(t => t.source === 'inbox').length > 0 && (
+                    <span className="bg-slate-200 text-slate-700 text-xs px-2 py-0.5 rounded-full ml-1">
+                      {tasks.filter(t => t.source === 'inbox').length}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </nav>
+        </div>
+      </header>
+
+      {/* Contenido Principal */}
+      <main className="max-w-3xl mx-auto px-4 py-8">
+        {activeTab === 'execution' && renderExecution()}
+        {activeTab === 'inbox' && renderInbox()}
+        {activeTab === 'settings' && renderSettings()}
+      </main>
+
+      {/* Barra de Progreso Inferior Fija */}
+      <div className="fixed bottom-0 left-0 w-full bg-white border-t border-slate-200 shadow-[0_-4px_20px_-10px_rgba(0,0,0,0.1)] z-20">
+        <div className="max-w-3xl mx-auto px-4 py-4">
+          <div className="flex justify-between items-end mb-2">
+            <div>
+              <p className="text-xs font-semibold uppercase tracking-wider text-slate-400 mb-1">Progreso del Día</p>
+              <p className="text-sm font-medium text-slate-700">
+                {progressPercent}% completado
+              </p>
+            </div>
+            <div className="text-right">
+              <p className="text-xs font-semibold uppercase tracking-wider text-slate-400 mb-1">Restante Estimado</p>
+              <p className="text-sm font-medium text-slate-700">
+                {remainingMins > 0 ? `${remainingMins} min` : '0 min'}
+              </p>
+            </div>
+          </div>
+          
+          <div className="w-full h-3 bg-slate-100 rounded-full overflow-hidden">
+            <div 
+              className="h-full bg-gradient-to-r from-indigo-500 to-purple-500 transition-all duration-1000 ease-out"
+              style={{ width: `${progressPercent}%` }}
+            ></div>
+          </div>
+        </div>
+      </div>
+
+    </div>
+  );
+}
